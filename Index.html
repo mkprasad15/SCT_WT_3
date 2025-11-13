@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Tic‑Tac‑Toe — Play vs Player or Computer</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#06b6d4;--accent2:#7c3aed;--muted:#94a3b8;--win:#22c55e}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#071026,#0b1220);font-family:Inter,system-ui,Segoe UI,Roboto,Arial;color:#e6eef6}
+    .app{width:min(760px,96vw);padding:28px;border-radius:14px;background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(0,0,0,0.06));box-shadow:0 12px 40px rgba(2,6,23,0.6)}
+    header{display:flex;align-items:center;gap:16px;justify-content:space-between}
+    h1{margin:0;font-size:1.25rem;letter-spacing:0.2px}
+    .controls{display:flex;gap:8px;align-items:center}
+    .seg{display:inline-flex;border-radius:999px;overflow:hidden;background:rgba(255,255,255,0.03)}
+    .seg button{padding:8px 12px;border:0;background:transparent;color:var(--muted);cursor:pointer;font-weight:600}
+    .seg button.active{background:linear-gradient(90deg,var(--accent),var(--accent2));color:#041017}
+
+    .toprow{display:flex;gap:12px;align-items:center;margin-top:14px}
+    .status{flex:1}
+    .score{display:flex;gap:10px;align-items:center}
+    .score .box{background:rgba(255,255,255,0.03);padding:8px 10px;border-radius:8px;font-weight:600}
+
+    .board-wrap{display:flex;gap:20px;margin-top:20px;align-items:flex-start}
+    .board{width:360px;height:360px;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:8px}
+    .cell{display:flex;align-items:center;justify-content:center;font-size:48px;background:rgba(255,255,255,0.02);border-radius:12px;cursor:pointer;transition:transform .08s ease,box-shadow .08s ease}
+    .cell:hover{transform:translateY(-4px)}
+    .cell.disabled{cursor:not-allowed;opacity:0.85}
+    .cell.win{box-shadow:0 6px 18px rgba(34,197,94,0.18);border:2px solid var(--win)}
+
+    .sidebar{flex:1;min-width:200px}
+    .btn{display:inline-block;padding:10px 14px;border-radius:10px;border:0;background:linear-gradient(90deg,var(--accent),var(--accent2));color:#041017;font-weight:700;cursor:pointer}
+    .muted{color:var(--muted);font-size:14px}
+    small{color:var(--muted)}
+
+    .log{margin-top:12px;background:rgba(255,255,255,0.02);padding:12px;border-radius:8px;min-height:72px}
+    .hint{margin-top:8px;color:var(--muted);font-size:13px}
+
+    @media (max-width:820px){.board-wrap{flex-direction:column;align-items:center}.board{width:92vw;height:92vw}}
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <header>
+      <h1>Tic‑Tac‑Toe</h1>
+      <div class="controls">
+        <div class="seg" role="tablist" aria-label="Mode">
+          <button id="pvpBtn" class="active" aria-pressed="true">2 Players</button>
+          <button id="cpuBtn" aria-pressed="false">Vs Computer</button>
+        </div>
+        <div class="seg" role="tablist" aria-label="Difficulty" id="difficultySeg" style="display:none">
+          <button data-diff="easy" class="active">Easy</button>S
+          <button data-diff="hard">Hard</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="toprow">
+      <div class="status" id="status">Player X's turn</div>
+      <div class="score">
+        <div class="box">X: <span id="scoreX">0</span></div>
+        <div class="box">O: <span id="scoreO">0</span></div>
+        <div class="box">Ties: <span id="scoreT">0</span></div>
+      </div>
+    </div>
+
+    <div class="board-wrap">
+      <div class="board" id="board" role="grid" aria-label="Tic tac toe board">
+        <!-- 9 cells injected by JS -->
+      </div>
+
+      <aside class="sidebar">
+        <button class="btn" id="resetBtn">New Game</button>
+        <div class="hint">Choose mode, then play. Against computer uses a simple AI (easy=random, hard=minimax).</div>
+        <div class="log" id="log">Ready to play.</div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    // --- Game state
+    const boardEl = document.getElementById('board');
+    const statusEl = document.getElementById('status');
+    const logEl = document.getElementById('log');
+    const scoreX = document.getElementById('scoreX');
+    const scoreO = document.getElementById('scoreO');
+    const scoreT = document.getElementById('scoreT');
+    const pvpBtn = document.getElementById('pvpBtn');
+    const cpuBtn = document.getElementById('cpuBtn');
+    const difficultySeg = document.getElementById('difficultySeg');
+    const resetBtn = document.getElementById('resetBtn');
+
+    let cells = []; // DOM cells
+    let state = Array(9).fill(null); // 'X' | 'O' | null
+    let turn = 'X';
+    let running = true;
+    let scores = { X:0, O:0, T:0 };
+    let vsComputer = false;
+    let difficulty = 'easy';
+
+    const WIN_COMBOS = [
+      [0,1,2],[3,4,5],[6,7,8],
+      [0,3,6],[1,4,7],[2,5,8],
+      [0,4,8],[2,4,6]
+    ];
+
+    // create cells
+    function initBoard(){
+      boardEl.innerHTML = '';
+      cells = [];
+      for(let i=0;i<9;i++){
+        const btn = document.createElement('button');
+        btn.className = 'cell';
+        btn.setAttribute('role','gridcell');
+        btn.setAttribute('aria-label','Cell ' + (i+1));
+        btn.dataset.index = i;
+        btn.addEventListener('click', onCellClick);
+        boardEl.appendChild(btn);
+        cells.push(btn);
+      }
+    }
+
+    function log(msg){
+      logEl.textContent = msg;
+    }
+
+    function onCellClick(e){
+      const idx = Number(e.currentTarget.dataset.index);
+      if(!running || state[idx]) return;
+      makeMove(idx, turn);
+      if(vsComputer && running){
+        // small delay to simulate thinking
+        setTimeout(() => {
+          const cpuIdx = chooseComputerMove();
+          if(cpuIdx !== null) makeMove(cpuIdx, 'O');
+        }, 350);
+      }
+    }
+
+    function makeMove(idx, player){
+      if(state[idx] || !running) return;
+      state[idx] = player;
+      cells[idx].textContent = player;
+      cells[idx].classList.add('disabled');
+
+      const result = checkGame();
+      if(result){
+        handleGameOver(result);
+      } else {
+        // switch turn
+        turn = (player === 'X') ? 'O' : 'X';
+        updateStatus();
+      }
+    }
+
+    function updateStatus(){
+      if(!running) return;
+      if(vsComputer){
+        if(turn === 'X') statusEl.textContent = "Your turn (X)";
+        else statusEl.textContent = "Computer's turn (O)";
+      } else {
+        statusEl.textContent = `Player ${turn}'s turn`;
+      }
+    }
+
+    function checkGame(){
+      // returns {winner:'X'|'O'|null, combo:[..]} or {winner:null, tie:true} or null if continue
+      for(const combo of WIN_COMBOS){
+        const [a,b,c] = combo;
+        if(state[a] && state[a] === state[b] && state[a] === state[c]){
+          return { winner: state[a], combo };
+        }
+      }
+      if(state.every(Boolean)) return { winner: null, tie: true };
+      return null;
+    }
+
+    function handleGameOver(result){
+      running = false;
+      if(result.winner){
+        // highlight
+        result.combo.forEach(i => cells[i].classList.add('win'));
+        log(`Player ${result.winner} wins!`);
+        scores[result.winner]++;
+        if(result.winner === 'X') scoreX.textContent = scores.X;
+        else scoreO.textContent = scores.O;
+        statusEl.textContent = `Player ${result.winner} wins!`;
+      } else if(result.tie){
+        log('Tie game.');
+        scores.T++;
+        scoreT.textContent = scores.T;
+        statusEl.textContent = 'Tie game';
+      }
+    }
+
+    function resetBoard(newRound=true){
+      state = Array(9).fill(null);
+      running = true;
+      turn = 'X';
+      cells.forEach(c => { c.textContent=''; c.classList.remove('disabled','win'); });
+      updateStatus();
+      if(newRound) log('New round — good luck!');
+    }
+
+    // Computer logic
+    function chooseComputerMove(){
+      const avail = state.map((v,i)=> v ? null : i).filter(v=>v!==null);
+      if(avail.length === 0) return null;
+      if(difficulty === 'easy'){
+        // random
+        return avail[Math.floor(Math.random()*avail.length)];
+      } else {
+        // minimax to pick best move for O (computer)
+        const best = minimax(state.slice(), 'O');
+        return best.index;
+      }
+    }
+
+    // minimax implementation
+    function minimax(boardArr, player){
+      const avail = boardArr.map((v,i)=> v ? null : i).filter(v=>v!==null);
+      const check = checkStatic(boardArr);
+      if(check && check.winner !== undefined){
+        if(check.winner === 'O') return { score: 10 };
+        else if(check.winner === 'X') return { score: -10 };
+        else return { score: 0 };
+      }
+      const moves = [];
+      for(const i of avail){
+        const move = {};
+        move.index = i;
+        boardArr[i] = player;
+        const result = minimax(boardArr, player === 'O' ? 'X' : 'O');
+        move.score = result.score;
+        boardArr[i] = null;
+        moves.push(move);
+      }
+      let bestMove;
+      if(player === 'O'){
+        // maximize
+        let bestScore = -Infinity;
+        for(const m of moves){ if(m.score > bestScore){ bestScore = m.score; bestMove = m } }
+      } else {
+        // minimize
+        let bestScore = Infinity;
+        for(const m of moves){ if(m.score < bestScore){ bestScore = m.score; bestMove = m } }
+      }
+      return bestMove;
+    }
+
+    // static check used by minimax (won't mutate UI)
+    function checkStatic(arr){
+      for(const combo of WIN_COMBOS){
+        const [a,b,c] = combo;
+        if(arr[a] && arr[a] === arr[b] && arr[a] === arr[c]){
+          return { winner: arr[a], combo };
+        }
+      }
+      if(arr.every(Boolean)) return { winner: null, tie: true };
+      return null;
+    }
+
+    // UI wiring
+    pvpBtn.addEventListener('click', () => {
+      vsComputer = false; pvpBtn.classList.add('active'); cpuBtn.classList.remove('active');
+      pvpBtn.setAttribute('aria-pressed','true'); cpuBtn.setAttribute('aria-pressed','false');
+      difficultySeg.style.display = 'none';
+      resetBoard();
+    });
+    cpuBtn.addEventListener('click', () => {
+      vsComputer = true; cpuBtn.classList.add('active'); pvpBtn.classList.remove('active');
+      cpuBtn.setAttribute('aria-pressed','true'); pvpBtn.setAttribute('aria-pressed','false');
+      difficultySeg.style.display = 'inline-flex';
+      resetBoard();
+    });
+
+    difficultySeg.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if(!btn) return;
+      difficultySeg.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      difficulty = btn.dataset.diff;
+      log('Difficulty set to ' + difficulty);
+      resetBoard();
+    });
+
+    resetBtn.addEventListener('click', () => { resetBoard(); scores = { X:0, O:0, T:0 }; scoreX.textContent=0; scoreO.textContent=0; scoreT.textContent=0; log('Scores reset.'); });
+
+    // initialize app
+    initBoard();
+    updateStatus();
+
+    // expose API for testing
+    window.ticTacToe = {
+      getState: () => state.slice(),
+      makeMove,
+      resetBoard,
+      setMode: (mode) => { if(mode === 'cpu'){ cpuBtn.click(); } else pvpBtn.click(); },
+      setDifficulty: (d) => { const btn = Array.from(difficultySeg.querySelectorAll('button')).find(b=>b.dataset.diff===d); if(btn) btn.click(); }
+    };
+
+  </script>
+</body>
+</html>
